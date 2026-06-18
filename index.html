@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Medical-Blackbox (Open Source v1.0)</title>
+<style>
+:root { --safe: #2ec4b6; --warning: #ff9f1c; --danger: #e71d36; --dark: #011627; }
+body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f8f9fa; color: var(--dark); margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+.container { max-width: 600px; width: 100%; background: white; padding: 30px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); }
+h1 { font-size: 1.5rem; text-align: center; margin-bottom: 5px; color: var(--dark); }
+.subtitle { text-align: center; color: #6c757d; font-size: 0.9rem; margin-bottom: 25px; }
+.notice { background: #e2e8f0; padding: 12px; border-radius: 8px; font-size: 0.85rem; color: #4a5568; margin-bottom: 20px; line-height: 1.4; }
+.btn { background: var(--dark); color: white; border: none; padding: 12px; width: 100%; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; transition: 0.2s; margin-top: 10px; }
+.btn:hover { opacity: 0.9; }
+.timeline { margin-top: 25px; border-left: 3px solid #dee2e6; padding-left: 20px; margin-left: 10px; display: none; }
+.node { position: relative; margin-bottom: 20px; }
+.node::before { content: ''; position: absolute; width: 12px; height: 12px; background: #dee2e6; border-radius: 50%; left: -28px; top: 5px; }
+.node.bad::before { background: var(--danger); }
+.node-title { font-weight: bold; font-size: 1.1rem; }
+.node-desc { font-size: 0.85rem; color: #6c757d; margin-top: 2px; }
+.result-box { margin-top: 25px; padding: 20px; border-radius: 12px; text-align: center; display: none; font-weight: bold; }
+.result-box.safe { background: #e8f8f5; color: #117a65; border: 2px solid var(--safe); }
+.result-box.danger { background: #fceaebee; color: #b71c1c; border: 2px solid var(--danger); }
+</style>
+</head>
+<body>
+
+<div class="container">
+<h1>🔍 프로젝트 의료 블랙박스</h1>
+<div class="subtitle">개인정보 유출 없는 온디바이스(On-Device) 진료 흐름 검증기</div>
+
+<div class="notice">
+<strong>🔒 개인정보 보호 안내:</strong> 이 프로그램은 입력된 병명 데이터를 외부에 전송하지 않고, 오직 당신의 기기 내부(Local)에서만 익명으로 연산합니다. 이름과 나이는 필요하지 않습니다.
+</div>
+
+<!-- 임시로 테스트해볼 수 있는 처방 시나리오 선택 버튼 -->
+<button class="btn" onclick="analyzeMedicalChain('normal')">시나리오 1: 정상적인 진료 흐름 검사</button>
+<button class="btn" style="background:#4a5568;" onclick="analyzeMedicalChain('fraud')">시나리오 2: 의심스러운 조작 흐름 검사 (파타 패턴)</button>
+
+<!-- 결과 화면 영역 -->
+<div id="resultBox" class="result-box"></div>
+<div id="timeline" class="timeline"></div>
+</div>
+
+<script>
+// 1. 핵심 엔진: 의학적 흐름 인과관계 규칙 점수판 (Rule Set)
+// 이 오픈소스가 퍼지면 전 세계 능력자들이 이 데이터베이스(규칙)를 엄청나게 확장하게 됩니다.
+const MedicalRules = {
+"감기": { "비염": 5, "위염": 3, "항암치료": -15 },
+"무좀": { "습진": 5, "림프종(암)": -20 }, // 무좀 직후 갑자기 암 진단은 확률적으로 극히 의심됨
+"림프종(암)": { "항암치료": 10, "위염": 2 },
+"암완치판정": { "정기검진": 10, "항암제재투여": -25 } // 완치되었는데 이유 없이 항암제를 또 맞는 패턴 차단
+};
+
+function analyzeMedicalChain(type) {
+// 테스트용 시퀀스 데이터 (원래는 환자가 직접 병명을 차례로 입력하는 값)
+let medicalHistory = [];
+if (type === 'normal') {
+medicalHistory = ["감기", "비염", "위염"];
+} else {
+medicalHistory = ["무좀", "림프종(암)", "암완치판정", "항암제재투여"];
+}
+
+let totalScore = 0;
+let timelineHtml = "";
+let suspectNodes = [];
+
+// 2. 흐름 연산 알고리즘 (이전 병명과 다음 병명의 연관성 점수를 누적 계산)
+for (let i = 0; i < medicalHistory.length; i++) {
+let currentDisease = medicalHistory[i];
+let nextDisease = medicalHistory[i + 1];
+let isSuspect = false;
+
+if (nextDisease) {
+let score = 0;
+// 규칙 세트에 정의되어 있다면 점수 반영, 없으면 0점(알 수 없음)
+if (MedicalRules[currentDisease] && MedicalRules[currentDisease][nextDisease] !== undefined) {
+score = MedicalRules[currentDisease][nextDisease];
+}
+
+totalScore += score;
+if (score < 0) isSuspect = true; // 음수 점수가 나오면 의심 노드로 마킹
+}
+
+// 시각화를 위한 타임라인 HTML 생성
+timelineHtml += `
+<div class="node ${isSuspect ? 'bad' : ''}">
+<div class="node-title">${currentDisease}</div>
+<div class="node-desc">${nextDisease ? `➡️ 다음 단계로 연결됨` : '현재 최종 상태'}</div>
+</div>
+`;
+}
+
+// 3. 판정 및 결과 출력
+const resultBox = document.getElementById('resultBox');
+const timeline = document.getElementById('timeline');
+
+timeline.innerHTML = timelineHtml;
+timeline.style.display = 'block';
+resultBox.style.display = 'block';
+
+if (totalScore >= 0) {
+resultBox.className = "result-box safe";
+resultBox.innerHTML = `✅ 안전 진단 (흐름 점수: ${totalScore}점)<br><span style="font-size:0.85rem; font-weight:normal;">의학적 통계 흐름과 일치합니다. 과잉 진료나 조작의 징후가 발견되지 않았습니다.</span>`;
+} else {
+resultBox.className = "result-box danger";
+resultBox.innerHTML = `🚨 경고: 조작 의심 (흐름 점수: ${totalScore}점)<br><span style="font-size:0.85rem; font-weight:normal;">전후 맥락상 기괴하고 부자연스러운 병명/치료가 포착되었습니다. 파리드 파타 사건과 유사한 과잉 착취 패턴일 수 있으니 다른 대형병원의 제2소견을 권장합니다.</span>`;
+}
+}
+</script>
+</body>
+</html>
